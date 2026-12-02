@@ -66,19 +66,19 @@ func mulDivUp(z, x, y, d *uint256.Int) (overflow bool) {
 
 // quote prices a swap of quoteIn as LiquidityPool._quote, SwapFees._fees and
 // LiquidityPool._baseOutAfterFees do, with no fee discount.
-func (q *QuoteState) quote(fee *FeeConfig, baseReserve, baseDeposited, quoteIn *uint256.Int) (*swapResult, error) {
+func (q *QuoteState) quote(fee *FeeConfig, baseReserve, baseDeposited, quoteIn *uint256.Int) (res swapResult, err error) {
 	if quoteIn.IsZero() {
-		return nil, ErrInvalidAmount
+		return res, ErrInvalidAmount
 	}
 	baseValue, err := q.baseValueOf(quoteIn)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	if baseValue.Gt(baseReserve) {
-		return nil, ErrInsufficientBase
+		return res, ErrInsufficientBase
 	}
 	if baseValue.IsZero() {
-		return nil, ErrInsufficientOutput
+		return res, ErrInsufficientOutput
 	}
 
 	// SwapFees casts the gross move to int128 before it prices any fee.
@@ -87,44 +87,46 @@ func (q *QuoteState) quote(fee *FeeConfig, baseReserve, baseDeposited, quoteIn *
 		move = quoteIn
 	}
 	if move.Gt(maxInt128) {
-		return nil, ErrOverflow
+		return res, ErrOverflow
 	}
 
-	var res swapResult
 	shortPortion := q.shortPortion(move, &baseValue)
 	if err = dynamicFee(&res.dynamicFee, fee, baseReserve, baseDeposited, &baseValue, &shortPortion); err != nil {
-		return nil, err
+		return res, err
 	}
-	// A rate is below 2^64 and baseValue below 2^127, so the products fit.
+	// A quote pool's baseValue is bound only by the base reserve, so the products can pass 256 bits.
 	var rate uint256.Int
-	res.protocolFee.Mul(&baseValue, rate.SetUint64(fee.ProtocolRate))
-	res.protocolFee.Div(&res.protocolFee, scale)
-	res.lpFee.Mul(&baseValue, rate.SetUint64(fee.LpRate))
-	res.lpFee.Div(&res.lpFee, scale)
+	if _, overflow := res.protocolFee.MulDivOverflow(&baseValue, rate.SetUint64(fee.ProtocolRate), scale); overflow {
+		return res, ErrOverflow
+	}
+	if _, overflow := res.lpFee.MulDivOverflow(&baseValue, rate.SetUint64(fee.LpRate), scale); overflow {
+		return res, ErrOverflow
+	}
 
 	// _swapExposureDelta: the quote pool's whole quoteIn; the base pool's sale net of the fees
 	// that stay in its reserve.
-	delta := (*int256.Int)(move).Clone()
+	var delta int256.Int
+	delta.Set((*int256.Int)(move))
 	if !q.IsQuotePool {
 		var retained uint256.Int
 		retained.Add(&res.lpFee, &res.dynamicFee)
-		delta.Sub((*int256.Int)(&retained), delta)
+		delta.Sub((*int256.Int)(&retained), &delta)
 	}
-	res.swapExposure.Add(q.SwapExposure, delta)
+	res.swapExposure.Add(q.SwapExposure, &delta)
 	if !fitsInt128(&res.swapExposure) {
-		return nil, ErrOverflow
+		return res, ErrOverflow
 	}
 
 	var totalFees uint256.Int
 	totalFees.Add(&res.protocolFee, &res.lpFee)
 	totalFees.Add(&totalFees, &res.dynamicFee)
 	if totalFees.Gt(&baseValue) {
-		return nil, ErrFeesExceedBaseValue
+		return res, ErrFeesExceedBaseValue
 	}
 	if res.baseOut.Sub(&baseValue, &totalFees).IsZero() {
-		return nil, ErrInsufficientOutput
+		return res, ErrInsufficientOutput
 	}
-	return &res, nil
+	return res, nil
 }
 
 // shortPortion is DynamicFee.shortPortionOf: the end of the trade that takes the pair beyond flat
@@ -145,7 +147,7 @@ func (q *QuoteState) shortPortion(move, baseValue *uint256.Int) (portion uint256
 	if shortPart.Gt(move) {
 		shortPart = move
 	}
-	// Both factors are below 2^128 and shortPart is at most move, so nothing overflows.
+	// shortPart is at most move, so the result is at most baseValue and cannot overflow.
 	mulDivUp(&portion, shortPart, baseValue, move)
 	return portion
 }
@@ -159,14 +161,15 @@ func dynamicFee(z *uint256.Int, fee *FeeConfig, baseReserve, baseDeposited, base
 	if fee.MinRate > fee.MaxRate {
 		return ErrInvalidFeeConfig
 	}
-	var rate, rampEnd uint256.Int
-	maxRate := uint256.NewInt(fee.MaxRate)
+	var rate, rampEnd, maxRateInt uint256.Int
+	maxRate := maxRateInt.SetUint64(fee.MaxRate)
 	if _, overflow := rampEnd.MulDivOverflow(rate.SetUint64(fee.RampDepletion), baseDeposited, scale); overflow {
 		return ErrOverflow
 	}
 	if rampEnd.IsZero() {
-		// shortPortion is at most baseValue, below 2^127.
-		z.Div(z.Mul(shortPortion, maxRate), scale)
+		if _, overflow := z.MulDivOverflow(shortPortion, maxRate, scale); overflow {
+			return ErrOverflow
+		}
 		return nil
 	}
 
@@ -188,9 +191,12 @@ func dynamicFee(z *uint256.Int, fee *FeeConfig, baseReserve, baseDeposited, base
 	}
 	onRamp.Sub(&end, &start)
 
-	// onRamp is at most shortPortion, below 2^127, so the products with a rate fit.
+	// onRamp is at most shortPortion, which a quote pool bounds only by the base reserve, so the
+	// products with a rate can pass 256 bits.
 	var minRateArea, rampArea, maxRateArea, sum, twoRampEnd uint256.Int
-	minRateArea.Div(minRateArea.Mul(&onRamp, rate.SetUint64(fee.MinRate)), scale)
+	if _, overflow := minRateArea.MulDivOverflow(&onRamp, rate.SetUint64(fee.MinRate), scale); overflow {
+		return ErrOverflow
+	}
 
 	sum.Add(&start, &end) // each at most rampEnd, itself at most baseDeposited
 	if _, overflow := twoRampEnd.AddOverflow(&rampEnd, &rampEnd); overflow {
@@ -198,13 +204,23 @@ func dynamicFee(z *uint256.Int, fee *FeeConfig, baseReserve, baseDeposited, base
 	}
 	// At most onRamp, since start+end is at most 2*rampEnd.
 	rampArea.MulDivOverflow(&onRamp, &sum, &twoRampEnd)
-	rampArea.Div(rampArea.Mul(&rampArea, rate.SetUint64(fee.MaxRate-fee.MinRate)), scale)
+	if _, overflow := rampArea.MulDivOverflow(&rampArea, rate.SetUint64(fee.MaxRate-fee.MinRate), scale); overflow {
+		return ErrOverflow
+	}
 
 	maxRateArea.Sub(shortPortion, &onRamp)
-	maxRateArea.Div(maxRateArea.Mul(&maxRateArea, maxRate), scale)
+	if _, overflow := maxRateArea.MulDivOverflow(&maxRateArea, maxRate, scale); overflow {
+		return ErrOverflow
+	}
 
-	z.Add(&minRateArea, &rampArea)
-	z.Add(z, &maxRateArea)
+	// Each area is at most its part of shortPortion times a rate below 2^64 over 1e18; the sum is
+	// checked as the chain's checked add is.
+	if _, overflow := z.AddOverflow(&minRateArea, &rampArea); overflow {
+		return ErrOverflow
+	}
+	if _, overflow := z.AddOverflow(z, &maxRateArea); overflow {
+		return ErrOverflow
+	}
 	return nil
 }
 

@@ -139,7 +139,7 @@ func (s *PoolSimulator) CalcAmountIn(params pool.CalcAmountInParams) (*pool.Calc
 	if overflow {
 		return nil, ErrInvalidAmount
 	}
-	quote := func(quoteIn *uint256.Int) (*swapResult, error) {
+	quote := func(quoteIn *uint256.Int) (swapResult, error) {
 		return q.quote(&s.Fee, s.BaseReserve, s.BaseDeposited, quoteIn)
 	}
 
@@ -222,8 +222,15 @@ func (s *PoolSimulator) UpdateBalance(params pool.UpdateBalanceParams) {
 	if overflow {
 		return
 	}
-	var spent uint256.Int
+	var spent, quoteReserve uint256.Int
 	if spent.Add(amountOut, info.ProtocolFee); spent.Gt(s.BaseReserve) {
+		return
+	}
+	amountIn, overflow := uint256.FromBig(params.TokenAmountIn.Amount)
+	if overflow || quoteReserve.SetFromBig(s.Info.Reserves[in]) {
+		return
+	}
+	if _, overflow = quoteReserve.AddOverflow(&quoteReserve, amountIn); overflow {
 		return
 	}
 	s.BaseReserve = new(uint256.Int).Sub(s.BaseReserve, &spent)
@@ -234,7 +241,7 @@ func (s *PoolSimulator) UpdateBalance(params pool.UpdateBalanceParams) {
 
 	reserves := slices.Clone(s.Info.Reserves)
 	reserves[0] = big256.ToBig(s.BaseReserve)
-	reserves[in] = new(big.Int).Add(reserves[in], params.TokenAmountIn.Amount)
+	reserves[in] = big256.ToBig(&quoteReserve)
 	s.Info.Reserves = reserves
 }
 

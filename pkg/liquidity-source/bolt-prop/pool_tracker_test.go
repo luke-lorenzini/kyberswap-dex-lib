@@ -3,6 +3,7 @@ package boltprop
 import (
 	"bytes"
 	"math/big"
+	"slices"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -92,6 +93,10 @@ func (c *chain) respond(t testing.TB) func(common.Address, []byte) (bool, []byte
 		case is(poolABI, poolMethodGetBaseDeposited, data):
 			return pack(poolABI, poolMethodGetBaseDeposited, c.deposited[to])
 		case is(poolABI, poolMethodGetQuoteReserve, data):
+			// As on-chain, the call reverts for a token that is not listed and has no reserve.
+			if !slices.Contains(c.quotes[to], common.BytesToAddress(data[4:36])) {
+				return false, nil
+			}
 			return pack(poolABI, poolMethodGetQuoteReserve, big.NewInt(0))
 		}
 		t.Errorf("unexpected call to %s: %x", to, data)
@@ -164,6 +169,35 @@ func TestPoolTrackerOracleChanged(t *testing.T) {
 
 	_, extra = track(t, c, got)
 	require.NotNil(t, extra.Quotes[0])
+}
+
+// A quote token listed after the record was made joins it on the first refresh, without state.
+// The second refresh reads its state.
+func TestPoolTrackerQuoteTokenAdded(t *testing.T) {
+	c := arbitrumChain()
+	wethPool := common.HexToAddress(arbitrumWethPool)
+	added := common.HexToAddress("0x00000000000000000000000000000000000000bb")
+	c.quotes[wethPool] = append(c.quotes[wethPool], added)
+	c.prices = append(c.prices, c.prices[0])
+	c.prices[1].Pair.Quote = rpcAsset{added, 6}
+	c.exposures = append(c.exposures, c.exposures[0])
+	c.exposures[1].Quote = added
+
+	p := fixture(t, "weth_pool")
+	got, extra := track(t, c, p)
+	require.Len(t, p.Tokens, 2, "the record passed in is not changed")
+	require.Len(t, got.Tokens, 3)
+	require.Equal(t, &entity.PoolToken{Address: "0x00000000000000000000000000000000000000bb", Swappable: true},
+		got.Tokens[2])
+	require.Equal(t, entity.PoolReserves{"1505926088193321743", "0", "0"}, got.Reserves)
+	require.NotNil(t, extra.Quotes[0])
+	require.Nil(t, extra.Quotes[1])
+	_, err := NewPoolSimulator(pool.FactoryParams{EntityPool: got})
+	require.NoError(t, err)
+
+	got, extra = track(t, c, got)
+	require.Len(t, got.Tokens, 3)
+	require.NotNil(t, extra.Quotes[1])
 }
 
 // The exposure entry is found in either orientation, and the oracle pair too: the USDC pool is

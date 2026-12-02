@@ -61,7 +61,11 @@ func (t *PoolTracker) GetNewPoolState(
 		prices        []rpcPrice
 		quoteReserves = make([]*big.Int, len(quotes))
 	)
-	const feeConfigCall = 0
+	const (
+		feeConfigCall = 0
+		// getQuoteReserve reverts for a token that was removed and has no reserve left.
+		firstQuoteReserveCall = 7
+	)
 	req := t.ethrpcClient.NewRequest().SetContext(ctx).
 		// getPoolFeeConfig reverts for a pool that is not registered, which cannot swap.
 		AddCall(&ethrpc.Call{ABI: swapFeesABI, Target: staticExtra.SwapFees, Method: swapFeesMethodGetPoolFeeConfig,
@@ -84,7 +88,7 @@ func (t *PoolTracker) GetNewPoolState(
 		return p, fmt.Errorf("bolt-prop: pool state: %w", err)
 	}
 	for i, ok := range resp.Result {
-		if !ok && i != feeConfigCall {
+		if !ok && i != feeConfigCall && i < firstQuoteReserveCall {
 			return p, fmt.Errorf("bolt-prop: pool state: call %d reverted", i)
 		}
 	}
@@ -126,7 +130,10 @@ func (t *PoolTracker) GetNewPoolState(
 	reserves := make(entity.PoolReserves, len(p.Tokens))
 	swappable := false
 	for i, quote := range quotes {
-		reserves[i+1] = quoteReserves[i].String()
+		reserves[i+1] = "0"
+		if resp.Result[firstQuoteReserveCall+i] {
+			reserves[i+1] = quoteReserves[i].String()
+		}
 		address := common.HexToAddress(quote.Address)
 		if !current || !resp.Result[feeConfigCall] || !slices.Contains(listed, address) {
 			continue
@@ -140,6 +147,20 @@ func (t *PoolTracker) GetNewPoolState(
 	if swappable {
 		reserves[0] = baseReserve.String()
 	}
+	// A quote token listed since the record was made joins it here. The next refresh reads its
+	// reserve and its quote state.
+	tokens := p.Tokens
+	for _, address := range listed {
+		if slices.ContainsFunc(tokens, func(token *entity.PoolToken) bool {
+			return common.HexToAddress(token.Address) == address
+		}) {
+			continue
+		}
+		tokens = append(slices.Clip(tokens), &entity.PoolToken{Address: hexutil.Encode(address[:]), Swappable: true})
+		reserves = append(reserves, "0")
+		extra.Quotes = append(extra.Quotes, nil)
+	}
+	p.Tokens = tokens
 
 	extraBytes, err := json.Marshal(&extra)
 	if err != nil {
