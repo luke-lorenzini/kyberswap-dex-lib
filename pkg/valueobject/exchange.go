@@ -52,6 +52,7 @@ const (
 	ExchangeBeethovenXV3Weighted        = "beethovenx-v3-weighted"
 	ExchangeBeethovenXWeighted          = "beethovenx-weighted"
 	ExchangeBiconomyProp                = "biconomy-prop"
+	ExchangeBoltProp                    = "bolt-prop"
 	ExchangeDaikonProp                  = "daikon-prop"
 	ExchangeDopplerAMM                  = "doppler-amm"
 	ExchangeDopplerFun                  = "doppler-fun"
@@ -524,6 +525,7 @@ var PropAMMSourceSet = map[Exchange]struct{}{
 	ExchangeStelaxisProp:       {},
 	ExchangeEfraProp:           {},
 	ExchangeNightlyProp:        {},
+	ExchangeBoltProp:           {},
 }
 
 func IsPropAMMSource[T ~string](exchange T) bool {
