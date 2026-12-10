@@ -35,6 +35,7 @@ import (
 	"github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/bedrock/unieth"
 	beetsss "github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/beets-ss"
 	biconomyprop "github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/biconomy-prop"
+	boltprop "github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/bolt-prop"
 	bouncetech "github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/bounce-tech"
 	"github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/brownfi"
 	btrprop "github.com/KyberNetwork/kyberswap-dex-lib/pkg/liquidity-source/btr-prop"
@@ -545,6 +546,7 @@ type Types struct {
 	KuruOB                     string
 	KuruOBV2                   string
 	NightlyProp                string
+	BoltProp                   string
 }
 
 var (
@@ -822,5 +824,6 @@ var (
 		KuruOB:                     kuruob.DexType,
 		KuruOBV2:                   kuruobv2.DexType,
 		NightlyProp:                nightlyprop.DexType,
+		BoltProp:                   boltprop.DexType,
 	}
 )

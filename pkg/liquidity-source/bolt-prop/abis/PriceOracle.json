@@ -1,0 +1,73 @@
+[
+  {
+    "type": "function",
+    "name": "getAllPrices",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "internalType": "struct IPriceOracle.PriceDataWithPair[]",
+        "components": [
+          {
+            "name": "pair",
+            "type": "tuple",
+            "internalType": "struct IPriceOracle.AssetPair",
+            "components": [
+              {
+                "name": "base",
+                "type": "tuple",
+                "internalType": "struct IPriceOracle.Asset",
+                "components": [
+                  {
+                    "name": "addr",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "precision",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  }
+                ]
+              },
+              {
+                "name": "quote",
+                "type": "tuple",
+                "internalType": "struct IPriceOracle.Asset",
+                "components": [
+                  {
+                    "name": "addr",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "precision",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "bid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "ask",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "expiryTimeMs",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

@@ -1,0 +1,127 @@
+[
+  {
+    "type": "function",
+    "name": "getAllExposures",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "internalType": "struct ISwapFees.ExposureWithPair[]",
+        "components": [
+          {
+            "name": "base",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "quote",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "entry",
+            "type": "tuple",
+            "internalType": "struct ISwapFees.ExposureEntry",
+            "components": [
+              {
+                "name": "swapExposure",
+                "type": "int128",
+                "internalType": "int128"
+              },
+              {
+                "name": "hedgedExposure",
+                "type": "int128",
+                "internalType": "int128"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPoolFeeConfig",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "quote",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct ISwapFees.FeeConfig",
+        "components": [
+          {
+            "name": "lpRate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "protocolRate",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "dynamicFee",
+            "type": "tuple",
+            "internalType": "struct ISwapFees.DynamicFeeConfig",
+            "components": [
+              {
+                "name": "minRate",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxRate",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "rampDepletion",
+                "type": "uint64",
+                "internalType": "uint64"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getAllPoolFeeConfigs",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "internalType": "struct ISwapFees.PoolQuote[]",
+        "components": [
+          {
+            "name": "pool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "quote",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]
