@@ -66,7 +66,8 @@ func mulDivUp(z, x, y, d *uint256.Int) (overflow bool) {
 
 // quote prices a swap of quoteIn as LiquidityPool._quote, SwapFees._fees and
 // LiquidityPool._baseOutAfterFees do, with no fee discount.
-func (q *QuoteState) quote(fee *FeeConfig, baseReserve, baseDeposited, quoteIn *uint256.Int) (res swapResult, err error) {
+func (q *QuoteState) quote(baseReserve, baseDeposited, quoteIn *uint256.Int) (res swapResult, err error) {
+	fee := &q.Fee
 	if quoteIn.IsZero() {
 		return res, ErrInvalidAmount
 	}

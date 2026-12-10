@@ -49,13 +49,18 @@
         "name": "pool",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "quote",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [
       {
         "name": "",
         "type": "tuple",
-        "internalType": "struct ISwapFees.PoolFeeConfig",
+        "internalType": "struct ISwapFees.FeeConfig",
         "components": [
           {
             "name": "lpRate",
@@ -96,13 +101,25 @@
   },
   {
     "type": "function",
-    "name": "getPools",
+    "name": "getAllPoolFeeConfigs",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "address[]",
-        "internalType": "address[]"
+        "type": "tuple[]",
+        "internalType": "struct ISwapFees.PoolQuote[]",
+        "components": [
+          {
+            "name": "pool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "quote",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
       }
     ],
     "stateMutability": "view"

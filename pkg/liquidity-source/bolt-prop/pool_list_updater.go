@@ -28,8 +28,8 @@ func NewPoolsListUpdater(cfg *Config, ethrpcClient *ethrpc.Client) (*PoolsListUp
 	return &PoolsListUpdater{cfg: cfg, ethrpcClient: ethrpcClient}, nil
 }
 
-// GetNewPools returns the pools registered on SwapFees since the last discovery. A pool with no
-// quote token yet is left for a later run.
+// GetNewPools returns the pools with a fee config on SwapFees since the last discovery. A pool with
+// no quote token yet is left for a later run.
 func (u *PoolsListUpdater) GetNewPools(ctx context.Context, metadataBytes []byte) ([]entity.Pool, []byte, error) {
 	var meta poolsListUpdaterMetadata
 	if len(metadataBytes) > 0 {
@@ -38,22 +38,28 @@ func (u *PoolsListUpdater) GetNewPools(ctx context.Context, metadataBytes []byte
 		}
 	}
 
-	var registered []common.Address
+	// One entry per pool and quote token, so a pool shows up once per fee config.
+	var feeConfigs []rpcPoolQuote
 	if _, err := u.ethrpcClient.NewRequest().SetContext(ctx).AddCall(&ethrpc.Call{
 		ABI:    swapFeesABI,
 		Target: u.cfg.SwapFeesAddress,
-		Method: swapFeesMethodGetPools,
-	}, []any{&registered}).Call(); err != nil {
-		return nil, metadataBytes, fmt.Errorf("bolt-prop: getPools: %w", err)
+		Method: swapFeesMethodGetAllPoolFeeConfigs,
+	}, []any{&feeConfigs}).Call(); err != nil {
+		return nil, metadataBytes, fmt.Errorf("bolt-prop: getAllPoolFeeConfigs: %w", err)
 	}
 
 	known := make(map[string]struct{}, len(meta.KnownPools))
 	for _, pool := range meta.KnownPools {
 		known[pool] = struct{}{}
 	}
+	seen := make(map[common.Address]struct{}, len(feeConfigs))
 	var listed, added []string
-	for _, pool := range registered {
-		address := hexutil.Encode(pool[:])
+	for _, feeConfig := range feeConfigs {
+		if _, ok := seen[feeConfig.Pool]; ok {
+			continue
+		}
+		seen[feeConfig.Pool] = struct{}{}
+		address := hexutil.Encode(feeConfig.Pool[:])
 		if _, ok := known[address]; ok {
 			listed = append(listed, address)
 		} else {

@@ -177,13 +177,16 @@ func TestLiveParity(t *testing.T) {
 	require.NotZero(t, compared)
 }
 
-// The ERC-7201 bases of SwapFees' two storage structs, from evm-outpost's Exposure.sol and SwapFees.sol.
+// The ERC-7201 bases of SwapFees' two storage structs, from evm-outpost's Exposure.sol and SwapFees.sol
+// (v1.20.0), with the field offset of the mapping the test overrides.
 const (
-	exposureStorage = "0x58f2fce1b8d8e11133c1b0e522f1aaeb590e443af5d8933d6bdb5717978f7b00" // entries at +3
-	swapFeesStorage = "0x08e8587e15d344561e4e07e10c26664010ff7be49039d36611fcc05ac65fe700" // poolFeeConfigs at +3
+	exposureStorage  = "0x58f2fce1b8d8e11133c1b0e522f1aaeb590e443af5d8933d6bdb5717978f7b00"
+	entriesOffset    = 3
+	swapFeesStorage  = "0x08e8587e15d344561e4e07e10c26664010ff7be49039d36611fcc05ac65fe700"
+	feeConfigsOffset = 7
 )
 
-// TestLiveParityDynamicFee overrides the pair's exposure and the pool's fee config in SwapFees storage,
+// TestLiveParityDynamicFee overrides the pair's exposure and the pool's fee config for the quote token in SwapFees storage,
 // on chain and in the simulator alike, so the short and the ramp cases run whatever the live state is.
 // Like TestLiveParity it reads at the latest block and refreshes on both sides to show one state.
 func TestLiveParityDynamicFee(t *testing.T) {
@@ -221,27 +224,32 @@ func TestLiveParityDynamicFee(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(p.StaticExtra), &staticExtra))
 			swapFees := common.HexToAddress(staticExtra.SwapFees)
 			base := common.HexToAddress(sim.Info.Tokens[0])
-			configSlot := mappingSlot(common.HexToAddress(p.Address).Bytes(), swapFeesStorage)
-			configSlot2 := nextSlot(configSlot)
 			storageAt := func(slot common.Hash) rpc.BatchElem {
 				return rpc.BatchElem{Method: "eth_getStorageAt", Args: []any{swapFees, slot, "latest"},
 					Result: new(common.Hash)}
 			}
 
 			// The layout check reads the slots the cases override: they must hold what the tracker read.
-			elems := []rpc.BatchElem{storageAt(configSlot), storageAt(configSlot2)}
+			var elems []rpc.BatchElem
 			entries := map[int]int{} // a quote's index to its entry slot's read
+			configs := map[int]int{} // a quote's index to the first of its fee config slots' reads
 			var cases []forcedCase
 			for i, q := range sim.Quotes {
 				if q == nil {
 					continue
 				}
 				token := sim.Info.Tokens[i+1]
+				configSlot := mappingSlot(crypto.Keccak256(common.HexToAddress(p.Address).Bytes(),
+					common.HexToAddress(token).Bytes()), swapFeesStorage, feeConfigsOffset)
+				configSlot2 := nextSlot(configSlot)
+				configs[i] = len(elems)
+				elems = append(elems, storageAt(configSlot), storageAt(configSlot2))
 				pairBase, pairQuote := base, common.HexToAddress(token)
 				if q.IsQuotePool {
 					pairBase, pairQuote = pairQuote, pairBase
 				}
-				entrySlot := mappingSlot(crypto.Keccak256(pairBase.Bytes(), pairQuote.Bytes()), exposureStorage)
+				entrySlot := mappingSlot(crypto.Keccak256(pairBase.Bytes(), pairQuote.Bytes()), exposureStorage,
+					entriesOffset)
 				entries[i] = len(elems)
 				elems = append(elems, storageAt(entrySlot))
 
@@ -266,8 +274,8 @@ func TestLiveParityDynamicFee(t *testing.T) {
 					require.True(t, fitsInt128(newHedged))
 
 					forced := sim.CloneState().(*PoolSimulator)
-					forced.Fee = fee
 					state := *forced.Quotes[i]
+					state.Fee = fee
 					state.HedgedExposure = newHedged
 					forced.Quotes[i] = &state
 
@@ -299,10 +307,12 @@ func TestLiveParityDynamicFee(t *testing.T) {
 				continue
 			}
 
-			require.NoError(t, elems[0].Error)
-			require.NoError(t, elems[1].Error)
-			require.Equal(t, sim.Fee, feeConfigOf(*elems[0].Result.(*common.Hash), *elems[1].Result.(*common.Hash)),
-				"%s fee config slots", p.Address)
+			for i, j := range configs {
+				require.NoError(t, elems[j].Error)
+				require.NoError(t, elems[j+1].Error)
+				require.Equal(t, sim.Quotes[i].Fee, feeConfigOf(*elems[j].Result.(*common.Hash),
+					*elems[j+1].Result.(*common.Hash)), "%s fee config slots", p.Address)
+			}
 			for i, j := range entries {
 				require.NoError(t, elems[j].Error)
 				swap, hedged := exposureOf(*elems[j].Result.(*common.Hash))
@@ -358,10 +368,10 @@ func TestLiveParityDynamicFee(t *testing.T) {
 	require.NotZero(t, pastRamp, "no trade ran past the ramp with a dynamic fee")
 }
 
-// mappingSlot is the slot of key in the mapping at base+3, as Solidity places it.
-func mappingSlot(key []byte, base string) common.Hash {
+// mappingSlot is the slot of key in the mapping at base+offset, as Solidity places it.
+func mappingSlot(key []byte, base string, offset uint64) common.Hash {
 	var slot uint256.Int
-	slot.SetBytes(common.HexToHash(base).Bytes()).AddUint64(&slot, 3)
+	slot.SetBytes(common.HexToHash(base).Bytes()).AddUint64(&slot, offset)
 	field := slot.Bytes32()
 	return crypto.Keccak256Hash(common.LeftPadBytes(key, 32), field[:])
 }
@@ -392,7 +402,7 @@ func exposureOf(word common.Hash) (swap, hedged *int256.Int) {
 	return (*int256.Int)(&lo), (*int256.Int)(&hi)
 }
 
-// feeConfigWords packs a PoolFeeConfig: lpRate and protocolRate in one slot, the dynamic fee in the next.
+// feeConfigWords packs a FeeConfig: lpRate and protocolRate in one slot, the dynamic fee in the next.
 func feeConfigWords(fee *FeeConfig) [2]common.Hash {
 	var rates, dynamic, x uint256.Int
 	rates.Or(uint256.NewInt(fee.LpRate), x.Lsh(uint256.NewInt(fee.ProtocolRate), 64))

@@ -30,7 +30,7 @@ func NewPoolTracker(cfg *Config, ethrpcClient *ethrpc.Client) (*PoolTracker, err
 	return &PoolTracker{cfg: cfg, ethrpcClient: ethrpcClient}, nil
 }
 
-// GetNewPoolState reads the pool, its fee config, the exposures and the prices in one multicall,
+// GetNewPoolState reads the pool, its fee configs, the exposures and the prices in one multicall,
 // so they are all of one block.
 func (t *PoolTracker) GetNewPoolState(
 	ctx context.Context,
@@ -56,20 +56,18 @@ func (t *PoolTracker) GetNewPoolState(
 		listed        []common.Address
 		baseReserve   *big.Int
 		baseDeposited *big.Int
-		feeConfig     tuple[rpcPoolFeeConfig]
 		exposures     []rpcExposure
 		prices        []rpcPrice
+		feeConfigs    = make([]tuple[rpcPoolFeeConfig], len(quotes))
 		quoteReserves = make([]*big.Int, len(quotes))
 	)
+	// The calls before firstQuoteCall must succeed. Each quote token then has two calls that may
+	// revert: its fee config, then its reserve.
 	const (
-		feeConfigCall = 0
-		// getQuoteReserve reverts for a token that was removed and has no reserve left.
-		firstQuoteReserveCall = 7
+		firstQuoteCall = 6
+		callsPerQuote  = 2
 	)
 	req := t.ethrpcClient.NewRequest().SetContext(ctx).
-		// getPoolFeeConfig reverts for a pool that is not registered, which cannot swap.
-		AddCall(&ethrpc.Call{ABI: swapFeesABI, Target: staticExtra.SwapFees, Method: swapFeesMethodGetPoolFeeConfig,
-			Params: []any{common.HexToAddress(p.Address)}}, []any{&feeConfig}).
 		AddCall(&ethrpc.Call{ABI: swapFeesABI, Target: staticExtra.SwapFees, Method: swapFeesMethodGetAllExposures},
 			[]any{&exposures}).
 		AddCall(&ethrpc.Call{ABI: oracleABI, Target: staticExtra.Oracle, Method: oracleMethodGetAllPrices},
@@ -80,15 +78,20 @@ func (t *PoolTracker) GetNewPoolState(
 		AddCall(&ethrpc.Call{ABI: poolABI, Target: p.Address, Method: poolMethodGetBaseDeposited},
 			[]any{&baseDeposited})
 	for i, quote := range quotes {
-		req.AddCall(&ethrpc.Call{ABI: poolABI, Target: p.Address, Method: poolMethodGetQuoteReserve,
-			Params: []any{common.HexToAddress(quote.Address)}}, []any{&quoteReserves[i]})
+		address := common.HexToAddress(quote.Address)
+		// getPoolFeeConfig reverts for a quote token the pool has no fee config for, which cannot
+		// swap. getQuoteReserve reverts for a token that was removed and has no reserve left.
+		req.AddCall(&ethrpc.Call{ABI: swapFeesABI, Target: staticExtra.SwapFees, Method: swapFeesMethodGetPoolFeeConfig,
+			Params: []any{common.HexToAddress(p.Address), address}}, []any{&feeConfigs[i]}).
+			AddCall(&ethrpc.Call{ABI: poolABI, Target: p.Address, Method: poolMethodGetQuoteReserve,
+				Params: []any{address}}, []any{&quoteReserves[i]})
 	}
 	resp, err := req.TryBlockAndAggregate()
 	if err != nil {
 		return p, fmt.Errorf("bolt-prop: pool state: %w", err)
 	}
-	for i, ok := range resp.Result {
-		if !ok && i != feeConfigCall && i < firstQuoteReserveCall {
+	for i, ok := range resp.Result[:firstQuoteCall] {
+		if !ok {
 			return p, fmt.Errorf("bolt-prop: pool state: call %d reverted", i)
 		}
 	}
@@ -114,33 +117,36 @@ func (t *PoolTracker) GetNewPoolState(
 	if overflow {
 		return p, ErrOverflow
 	}
-	fee := feeConfig.Value
 	extra := Extra{
 		BaseDeposited: baseDeposited256,
-		Fee: FeeConfig{
-			LpRate:        fee.LpRate,
-			ProtocolRate:  fee.ProtocolRate,
-			MinRate:       fee.DynamicFee.MinRate,
-			MaxRate:       fee.DynamicFee.MaxRate,
-			RampDepletion: fee.DynamicFee.RampDepletion,
-		},
-		Quotes:       make([]*QuoteState, len(quotes)),
-		PriceGraceMs: uint64(t.cfg.priceGrace().Milliseconds()),
+		Quotes:        make([]*QuoteState, len(quotes)),
+		PriceGraceMs:  uint64(t.cfg.priceGrace().Milliseconds()),
 	}
 	reserves := make(entity.PoolReserves, len(p.Tokens))
 	swappable := false
 	for i, quote := range quotes {
+		feeConfigCall := firstQuoteCall + callsPerQuote*i
 		reserves[i+1] = "0"
-		if resp.Result[firstQuoteReserveCall+i] {
+		if resp.Result[feeConfigCall+1] {
 			reserves[i+1] = quoteReserves[i].String()
 		}
 		address := common.HexToAddress(quote.Address)
 		if !current || !resp.Result[feeConfigCall] || !slices.Contains(listed, address) {
 			continue
 		}
-		if extra.Quotes[i] = newQuoteState(base, address, prices, exposures); extra.Quotes[i] != nil {
-			swappable = true
+		state := newQuoteState(base, address, prices, exposures)
+		if state == nil {
+			continue
 		}
+		fee := feeConfigs[i].Value
+		state.Fee = FeeConfig{
+			LpRate:        fee.LpRate,
+			ProtocolRate:  fee.ProtocolRate,
+			MinRate:       fee.DynamicFee.MinRate,
+			MaxRate:       fee.DynamicFee.MaxRate,
+			RampDepletion: fee.DynamicFee.RampDepletion,
+		}
+		extra.Quotes[i], swappable = state, true
 	}
 	// With nothing to swap the base reserve is zero, so the route finder skips the pool.
 	reserves[0] = "0"

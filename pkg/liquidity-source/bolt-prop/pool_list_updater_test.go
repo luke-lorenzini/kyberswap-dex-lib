@@ -20,6 +20,9 @@ func TestNewPoolsListUpdater_InvalidSwapFeesAddress(t *testing.T) {
 
 func TestPoolsListUpdater(t *testing.T) {
 	c := arbitrumChain()
+	// A pool with a fee config for two quote tokens is listed once.
+	c.feeConfigs = append(c.feeConfigs, rpcPoolQuote{common.HexToAddress(arbitrumWethPool),
+		common.HexToAddress("0x00000000000000000000000000000000000000cc")})
 	stub := testutil.NewMulticallStub(t, c.respond(t))
 	u, err := NewPoolsListUpdater(&Config{DexID: DexType, SwapFeesAddress: arbitrumSwapFees}, stub.Client())
 	require.NoError(t, err)
@@ -45,7 +48,7 @@ func TestPoolsListUpdater(t *testing.T) {
 
 	// A pool with no quote token is listed once it has one.
 	added := common.HexToAddress("0x00000000000000000000000000000000000000bb")
-	c.pools = append(c.pools, added)
+	c.feeConfigs = append(c.feeConfigs, rpcPoolQuote{added, common.HexToAddress(arbitrumUsdc)})
 	c.configs[added] = c.configs[common.HexToAddress(arbitrumWethPool)]
 	again, cursor, err = u.GetNewPools(t.Context(), cursor)
 	require.NoError(t, err)

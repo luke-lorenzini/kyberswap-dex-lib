@@ -25,12 +25,11 @@ const (
 
 // chain is the state the stub serves: the Arbitrum deployment at the fixtures' block.
 type chain struct {
-	pools      []common.Address
+	feeConfigs []rpcPoolQuote // every pool and quote token with a fee config, all at fee
 	configs    map[common.Address]rpcPoolConfig
 	quotes     map[common.Address][]common.Address
 	reserve    map[common.Address]*big.Int
 	deposited  map[common.Address]*big.Int
-	registered map[common.Address]bool
 	fee        rpcPoolFeeConfig
 	exposures  []rpcExposure
 	prices     []rpcPrice
@@ -44,12 +43,11 @@ func arbitrumChain() *chain {
 			SwapFeesAddress: common.HexToAddress(arbitrumSwapFees)}
 	}
 	c := &chain{
-		pools:      []common.Address{wethPool, usdcPool},
+		feeConfigs: []rpcPoolQuote{{wethPool, usdc}, {usdcPool, weth}},
 		configs:    map[common.Address]rpcPoolConfig{wethPool: config(weth), usdcPool: config(usdc)},
 		quotes:     map[common.Address][]common.Address{wethPool: {usdc}, usdcPool: {weth}},
 		reserve:    map[common.Address]*big.Int{wethPool: big.NewInt(1505926088193321743), usdcPool: big.NewInt(2492661296)},
 		deposited:  map[common.Address]*big.Int{wethPool: big.NewInt(1505926088193321743), usdcPool: big.NewInt(2492661296)},
-		registered: map[common.Address]bool{wethPool: true, usdcPool: true},
 		exposures:  make([]rpcExposure, 1),
 		prices:     make([]rpcPrice, 1),
 	}
@@ -76,10 +74,12 @@ func (c *chain) respond(t testing.TB) func(common.Address, []byte) (bool, []byte
 	}
 	return func(to common.Address, data []byte) (bool, []byte) {
 		switch {
-		case is(swapFeesABI, swapFeesMethodGetPools, data):
-			return pack(swapFeesABI, swapFeesMethodGetPools, c.pools)
+		case is(swapFeesABI, swapFeesMethodGetAllPoolFeeConfigs, data):
+			return pack(swapFeesABI, swapFeesMethodGetAllPoolFeeConfigs, c.feeConfigs)
 		case is(swapFeesABI, swapFeesMethodGetPoolFeeConfig, data):
-			if !c.registered[common.BytesToAddress(data[4:36])] {
+			// As on-chain, the call reverts for a pool and quote token without a fee config.
+			key := rpcPoolQuote{common.BytesToAddress(data[4:36]), common.BytesToAddress(data[36:68])}
+			if !slices.Contains(c.feeConfigs, key) {
 				return false, nil
 			}
 			return pack(swapFeesABI, swapFeesMethodGetPoolFeeConfig, c.fee)
@@ -138,7 +138,7 @@ func TestPoolTracker(t *testing.T) {
 func TestPoolTrackerUnswappable(t *testing.T) {
 	wethPool := common.HexToAddress(arbitrumWethPool)
 	for name, change := range map[string]func(c *chain){
-		"the pool is not registered":     func(c *chain) { c.registered[wethPool] = false },
+		"the quote has no fee config":    func(c *chain) { c.feeConfigs = c.feeConfigs[1:] },
 		"the quote token was removed":    func(c *chain) { c.quotes[wethPool] = nil },
 		"the pair has no exposure entry": func(c *chain) { c.exposures = nil },
 		"the pair has no price":          func(c *chain) { c.prices = nil },
@@ -185,6 +185,7 @@ func TestPoolTrackerQuoteTokenAdded(t *testing.T) {
 	c.prices[1].Pair.Quote = rpcAsset{added, 6}
 	c.exposures = append(c.exposures, c.exposures[0])
 	c.exposures[1].Quote = added
+	c.feeConfigs = append(c.feeConfigs, rpcPoolQuote{wethPool, added})
 
 	p := fixture(t, "weth_pool")
 	got, extra := track(t, c, p)

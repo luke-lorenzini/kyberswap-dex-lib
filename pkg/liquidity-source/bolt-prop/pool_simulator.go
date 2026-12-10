@@ -120,7 +120,7 @@ func (s *PoolSimulator) CalcAmountOut(params pool.CalcAmountOutParams) (*pool.Ca
 	if overflow {
 		return nil, ErrInvalidAmount
 	}
-	res, err := q.quote(&s.Fee, s.BaseReserve, s.BaseDeposited, quoteIn)
+	res, err := q.quote(s.BaseReserve, s.BaseDeposited, quoteIn)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *PoolSimulator) CalcAmountIn(params pool.CalcAmountInParams) (*pool.Calc
 		return nil, ErrInvalidAmount
 	}
 	quote := func(quoteIn *uint256.Int) (swapResult, error) {
-		return q.quote(&s.Fee, s.BaseReserve, s.BaseDeposited, quoteIn)
+		return q.quote(s.BaseReserve, s.BaseDeposited, quoteIn)
 	}
 
 	// The largest swap the base reserve allows.

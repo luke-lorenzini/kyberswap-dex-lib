@@ -8,7 +8,8 @@ import (
 	"github.com/holiman/uint256"
 )
 
-// FeeConfig is the pool's PoolFeeConfig. Every rate is a fraction scaled by 1e18.
+// FeeConfig is SwapFees' FeeConfig of the pool and one quote token. Every rate is a fraction
+// scaled by 1e18.
 type FeeConfig struct {
 	LpRate        uint64 `json:"lpRate"`
 	ProtocolRate  uint64 `json:"protocolRate"`
@@ -17,9 +18,10 @@ type FeeConfig struct {
 	RampDepletion uint64 `json:"rampDepletion"`
 }
 
-// QuoteState is what a swap paying one quote token reads: the oracle price of the pair and the
-// pair's exposure entry.
+// QuoteState is what a swap paying one quote token reads: the pool's fee config for the token, the
+// oracle price of the pair and the pair's exposure entry.
 type QuoteState struct {
+	Fee FeeConfig `json:"fee"`
 	// Price is the ask when IsAsk, else the bid: raw quote units per raw base unit of the oracle
 	// pair, scaled by 1e18.
 	Price *uint256.Int `json:"price"`
@@ -42,10 +44,9 @@ type StaticExtra struct {
 // Extra is the pool state at the record's block. The base reserve is reserve 0.
 type Extra struct {
 	BaseDeposited *uint256.Int `json:"baseDeposited"`
-	Fee           FeeConfig    `json:"fee"`
 	// Quotes follows the record's tokens from index 1. An entry is nil when a swap paying that
-	// token would revert: the token is no longer listed, the pool is not registered, or the pair
-	// has no price or no exposure entry.
+	// token would revert: the token is no longer listed, the pool has no fee config for it, or the
+	// pair has no price or no exposure entry.
 	Quotes       []*QuoteState `json:"quotes"`
 	PriceGraceMs uint64        `json:"priceGraceMs"`
 }
@@ -60,7 +61,7 @@ type PoolMeta struct {
 	BlockNumber uint64 `json:"blockNumber"`
 }
 
-// The discovery cursor is a set because pools can be unregistered.
+// The discovery cursor is a set because a pool's fee configs can be removed.
 type poolsListUpdaterMetadata struct {
 	KnownPools []string `json:"knownPools"`
 }
@@ -76,6 +77,11 @@ type rpcPoolConfig struct {
 	OracleAddress               common.Address
 	SwapFeesAddress             common.Address
 	ProtocolFeeRecipientAddress common.Address
+}
+
+type rpcPoolQuote struct {
+	Pool  common.Address
+	Quote common.Address
 }
 
 type rpcPoolFeeConfig struct {

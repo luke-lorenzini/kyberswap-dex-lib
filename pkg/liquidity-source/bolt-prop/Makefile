@@ -1,9 +1,10 @@
-# Refreshes abis/ from an evm-outpost release: make abis [VERSION=v1.19.0]
+# Refreshes abis/ from an evm-outpost release: make abis [VERSION=v1.21.0]
+# VERSION is the release the code is written against; bump it with the code, not on its own.
 # Each file keeps only the entries it already has, so to use a new method, add its name to the
 # file first. Fails without changing anything if the release lacks one of them.
 # Needs gh with read access to the evm-outpost repo, and jq.
 REPO    ?= phi-labs-ltd/evm-outpost
-VERSION ?= $(shell gh release view -R $(REPO) --json tagName --jq .tagName)
+VERSION ?= v1.20.0
 ABIS    := LiquidityPool PriceOracle SwapFees
 
 # For each entry in the local file, the one release entry with its type and name.

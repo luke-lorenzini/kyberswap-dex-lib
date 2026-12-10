@@ -12,15 +12,15 @@ import (
 const (
 	DexType = valueobject.ExchangeBoltProp
 
-	swapFeesMethodGetPools         = "getPools"
-	swapFeesMethodGetPoolFeeConfig = "getPoolFeeConfig"
-	swapFeesMethodGetAllExposures  = "getAllExposures"
-	poolMethodGetConfig            = "getConfig"
-	poolMethodGetQuoteTokens       = "getQuoteTokens"
-	poolMethodGetBaseReserve       = "getBaseReserve"
-	poolMethodGetBaseDeposited     = "getBaseDeposited"
-	poolMethodGetQuoteReserve      = "getQuoteReserve"
-	oracleMethodGetAllPrices       = "getAllPrices"
+	swapFeesMethodGetAllPoolFeeConfigs = "getAllPoolFeeConfigs"
+	swapFeesMethodGetPoolFeeConfig     = "getPoolFeeConfig"
+	swapFeesMethodGetAllExposures      = "getAllExposures"
+	poolMethodGetConfig                = "getConfig"
+	poolMethodGetQuoteTokens           = "getQuoteTokens"
+	poolMethodGetBaseReserve           = "getBaseReserve"
+	poolMethodGetBaseDeposited         = "getBaseDeposited"
+	poolMethodGetQuoteReserve          = "getQuoteReserve"
+	oracleMethodGetAllPrices           = "getAllPrices"
 
 	// BoltAdapter.executeBolt on Arbitrum at block 528,909,000: 188,508 buying WETH and 191,417
 	// buying USDC.
