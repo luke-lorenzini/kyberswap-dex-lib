@@ -65,7 +65,10 @@ func arbitrumChain() *chain {
 func (c *chain) respond(t testing.TB) func(common.Address, []byte) (bool, []byte) {
 	pack := func(contract abi.ABI, method string, values ...any) (bool, []byte) {
 		ret, err := contract.Methods[method].Outputs.Pack(values...)
-		require.NoError(t, err)
+		if err != nil {
+			t.Errorf("pack %s: %v", method, err)
+			return false, nil
+		}
 		return true, ret
 	}
 	is := func(contract abi.ABI, method string, data []byte) bool {

@@ -67,17 +67,24 @@ func NewPoolSimulator(params pool.FactoryParams) (*PoolSimulator, error) {
 	return s, nil
 }
 
-// CanSwapTo lists the quote tokens for the base token, and nothing for a quote token.
+// CanSwapTo lists the priced quote tokens for the base token, and nothing for a quote token.
 func (s *PoolSimulator) CanSwapTo(token string) []string {
 	if s.GetTokenIndex(token) != 0 {
 		return nil
 	}
-	return slices.Clone(s.Info.Tokens[1:])
+	var quotes []string
+	for i, q := range s.Quotes {
+		if q != nil {
+			quotes = append(quotes, s.Info.Tokens[i+1])
+		}
+	}
+	return quotes
 }
 
-// CanSwapFrom lists the base token for a quote token, and nothing for the base token.
+// CanSwapFrom lists the base token for a priced quote token, and nothing for the base token.
 func (s *PoolSimulator) CanSwapFrom(token string) []string {
-	if s.GetTokenIndex(token) <= 0 {
+	in := s.GetTokenIndex(token)
+	if in <= 0 || s.Quotes[in-1] == nil {
 		return nil
 	}
 	return []string{s.Info.Tokens[0]}
@@ -160,18 +167,6 @@ func (s *PoolSimulator) CalcAmountIn(params pool.CalcAmountInParams) (*pool.Calc
 		lo, err := q.minQuoteFor(want)
 		if err != nil {
 			return nil, err
-		}
-		// The three fees take at most totalRate of the base value, so a base value of
-		// want/(1-totalRate) is enough. It narrows the search when it prices.
-		var grossed, rest, guess uint256.Int
-		totalRate := s.Fee.LpRate + s.Fee.ProtocolRate + s.Fee.MaxRate
-		if totalRate >= s.Fee.LpRate && totalRate < scale.Uint64() &&
-			!mulDivUp(&grossed, want, scale, rest.SubUint64(scale, totalRate)) {
-			if guess, err = q.minQuoteFor(&grossed); err == nil && guess.Lt(&hi) {
-				if res, err := quote(&guess); err == nil && !res.baseOut.Lt(want) {
-					hi, best = guess, res
-				}
-			}
 		}
 		// hi always buys at least `want`; find the lowest such amount.
 		var mid uint256.Int
